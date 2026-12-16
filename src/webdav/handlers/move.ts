@@ -1,7 +1,7 @@
 import { AwsClient } from 'aws4fetch';
 import { Env } from '../../config/types';
 import { getS3Url } from '../../s3/client';
-import { makeResourcePath } from '../../security/validation';
+import { makeResourcePath, makeDestinationPath, encodePathSegments } from '../../security/validation';
 import { handleCopy } from './copy';
 import { handleDelete } from './delete';
 import { invalidateCache, getParentPath } from '../../cache/propfind';
@@ -13,9 +13,13 @@ export async function handleMove(request: Request, aws: AwsClient, env: Env, buc
     if (destinationHeader === null) {
         return new Response('Bad Request', { status: 400 });
     }
-    let destination = new URL(destinationHeader).pathname;
-    if (destination.startsWith('/')) {
-        destination = destination.slice(1);
+
+    // Same parsing/validation as COPY: same-origin only, decoded exactly once
+    let destination: string;
+    try {
+        destination = makeDestinationPath(request, destinationHeader);
+    } catch (error: any) {
+        return new Response('Bad Request', { status: 400 });
     }
 
     if (resourcePath === destination) {
@@ -47,7 +51,9 @@ export async function handleMove(request: Request, aws: AwsClient, env: Env, buc
             if (!overwrite) {
                 return new Response('Precondition Failed', { status: 412 });
             }
-            await handleDelete(new Request(new URL(destinationHeader, request.url)), aws, env, bucket);
+            // Overwrite: remove the existing destination first (path is encoded per segment)
+            const deleteDestinationUrl = new URL('/' + encodePathSegments(destination), request.url);
+            await handleDelete(new Request(deleteDestinationUrl, { method: 'DELETE' }), aws, env, bucket);
         }
     } catch (error: any) {
         // Destination doesn't exist
@@ -70,13 +76,14 @@ export async function handleMove(request: Request, aws: AwsClient, env: Env, buc
             }
         }
 
-        const sourceCopyRequestUrl = new URL(request.url);
-        sourceCopyRequestUrl.pathname = '/' + resourcePath;
-        
-        const copyRequest = new Request(sourceCopyRequestUrl, {
+        // Build the internal COPY/DELETE requests from the decoded path, encoded once per segment
+        const sourceResourceUrl = new URL('/' + encodePathSegments(resourcePath), request.url);
+        const destinationResourceUrl = new URL('/' + encodePathSegments(destination), request.url);
+
+        const copyRequest = new Request(sourceResourceUrl, {
             method: 'COPY',
             headers: {
-                'Destination': destinationHeader,
+                'Destination': destinationResourceUrl.toString(),
                 'Overwrite': 'T',
             }
         });
@@ -86,7 +93,7 @@ export async function handleMove(request: Request, aws: AwsClient, env: Env, buc
              return new Response(`MOVE failed during copy: ${await copyResponse.text()}`, { status: copyResponse.status });
         }
 
-        const deleteRequest = new Request(sourceCopyRequestUrl, { method: 'DELETE' });
+        const deleteRequest = new Request(sourceResourceUrl, { method: 'DELETE' });
         const deleteResponse = await handleDelete(deleteRequest, aws, env, bucket);
         
         if (!deleteResponse.ok) {

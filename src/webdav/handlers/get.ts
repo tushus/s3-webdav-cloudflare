@@ -3,7 +3,8 @@ import { Env } from '../../config/types';
 import { getS3Url } from '../../s3/client';
 import { listAll } from '../../s3/listing';
 import { DAV_CLASS } from '../constants';
-import { makeResourcePath } from '../../security/validation';
+import { makeResourcePath, encodePathSegments } from '../../security/validation';
+import { escapeHtml } from '../../utils/html';
 
 export async function handleGet(request: Request, aws: AwsClient, env: Env, bucket: string): Promise<Response> {
     let resourcePath = makeResourcePath(request);
@@ -13,9 +14,10 @@ export async function handleGet(request: Request, aws: AwsClient, env: Env, buck
         let prefix = resourcePath;
         
         if (resourcePath !== '' && resourcePath !== '/') {
-            let parentPath = new URL(request.url).pathname.split('/').slice(0, -2).join('/') + '/';
+            // resourcePath is already decoded: derive the parent link from it, then encode for the href
+            let parentPath = `/${resourcePath}`.split('/').slice(0, -2).join('/') + '/';
             if (parentPath === '//') parentPath = '/';
-            page += `<a href="${parentPath}">..</a><br>`;
+            page += `<a href="${encodePathSegments(parentPath)}">..</a><br>`;
         }
 
         for await (const object of listAll(aws, env, bucket, prefix)) {
@@ -23,12 +25,12 @@ export async function handleGet(request: Request, aws: AwsClient, env: Env, buck
                 continue;
             }
             let keyName = object.key.slice(prefix.length);
-            let href = `${keyName}`;
+            let href = encodePathSegments(keyName);
             if (object.metadata?.resourcetype === '<collection />') {
                 href += '/';
             }
             
-            page += `<a href="${href}">${keyName}</a><br>`;
+            page += `<a href="${href}">${escapeHtml(keyName)}</a><br>`;
         }
         
         const pageSource = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>S3Storage</title><style>*{box-sizing:border-box;}body{padding:10px;font-family:'Segoe UI','Circular','Roboto','Lato','Helvetica Neue','Arial Rounded MT Bold','sans-serif';}a{display:inline-block;width:100%;color:#000;text-decoration:none;padding:5px 10px;cursor:pointer;border-radius:5px;}a:hover{background-color:#60C590;color:white;}a[href="../"]{background-color:#cbd5e1;}</style></head><body><h1>S3 Storage</h1><div>${page}</div></body></html>`;
