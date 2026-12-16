@@ -8,7 +8,6 @@ import { generatePropfindResponse } from '../properties';
 import { getCacheKey, getCachedResponse, setCachedResponse, getParentPath } from '../../cache/propfind';
 
 export async function handlePropfind(request: Request, aws: AwsClient, env: Env, bucket: string): Promise<Response> {
-    const requestUrl = new URL(request.url);
     let resourcePath = makeResourcePath(request);
 
     let isCollection: boolean;
@@ -33,7 +32,7 @@ export async function handlePropfind(request: Request, aws: AwsClient, env: Env,
             }
         }
 
-        page += generatePropfindResponse(null, requestUrl.pathname);
+        page += generatePropfindResponse(null, `/${resourcePath}`);
         isCollection = true;
     } else {
         try {
@@ -64,7 +63,7 @@ export async function handlePropfind(request: Request, aws: AwsClient, env: Env,
             };
 
             isCollection = object.metadata?.resourcetype === '<collection />';
-            page += generatePropfindResponse(object, requestUrl.pathname);
+            page += generatePropfindResponse(object, `/${resourcePath}`);
         } catch (error: any) {
             if (error.message.includes('404')) {
                 return new Response('Not Found', { status: 404 });
@@ -107,7 +106,7 @@ export async function handlePropfind(request: Request, aws: AwsClient, env: Env,
                     let itemCount = 0;
                     
                     for await (let object of listAll(aws, env, bucket, prefix, isRecursive)) {
-                        let href = new URL(request.url).pathname;
+                        let href = `/${resourcePath}`;
                         if (!href.endsWith('/')) {
                              href += '/';
                         }

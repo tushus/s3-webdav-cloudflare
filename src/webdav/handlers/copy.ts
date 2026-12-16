@@ -1,8 +1,8 @@
 import { AwsClient } from 'aws4fetch';
 import { Env } from '../../config/types';
-import { getS3Url } from '../../s3/client';
+import { getS3Url, encodeS3Key } from '../../s3/client';
 import { listAll } from '../../s3/listing';
-import { makeResourcePath } from '../../security/validation';
+import { makeResourcePath, makeDestinationPath } from '../../security/validation';
 import { invalidateCache, getParentPath } from '../../cache/propfind';
 
 export async function handleCopy(request: Request, aws: AwsClient, env: Env, bucket: string): Promise<Response> {
@@ -12,9 +12,12 @@ export async function handleCopy(request: Request, aws: AwsClient, env: Env, buc
     if (destinationHeader === null) {
         return new Response('Bad Request', { status: 400 });
     }
-    let destination = new URL(destinationHeader).pathname;
-    if (destination.startsWith('/')) {
-        destination = destination.slice(1);
+
+    let destination: string;
+    try {
+        destination = makeDestinationPath(request, destinationHeader);
+    } catch (error: any) {
+        return new Response('Bad Request', { status: 400 });
     }
     
     let destinationParent = destination.split('/').slice(0, -1).join('/');
@@ -56,7 +59,7 @@ export async function handleCopy(request: Request, aws: AwsClient, env: Env, buc
         }
 
         let isDir = sourceResponse.headers.get('x-amz-meta-resourcetype') === '<collection />' || resourcePath.endsWith('/');
-        const sourceKey = `/${bucket}/${resourcePath}`;
+        const sourceKey = `/${bucket}/${encodeS3Key(resourcePath)}`;
 
         if (isDir) {
             let depth = request.headers.get('Depth') ?? 'infinity';
@@ -74,7 +77,7 @@ export async function handleCopy(request: Request, aws: AwsClient, env: Env, buc
                 const copyResponse = await aws.fetch(copyUrl, {
                     method: 'PUT',
                     headers: {
-                        'x-amz-copy-source': `/${bucket}/${objectKey}`,
+                        'x-amz-copy-source': `/${bucket}/${encodeS3Key(objectKey)}`,
                     },
                 });
                 
@@ -89,7 +92,7 @@ export async function handleCopy(request: Request, aws: AwsClient, env: Env, buc
             }
             
             const copyDirUrl = getS3Url(env, bucket, destination);
-            const sourceDirKey = `/${bucket}/${resourcePath}`;
+            const sourceDirKey = `/${bucket}/${encodeS3Key(resourcePath)}`;
             promiseArray.push(aws.fetch(copyDirUrl, {
                 method: 'PUT',
                 headers: {

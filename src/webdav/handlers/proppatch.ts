@@ -2,7 +2,7 @@ import { AwsClient } from 'aws4fetch';
 import { Env } from '../../config/types';
 import { getS3Url } from '../../s3/client';
 import { DAV_CLASS } from '../constants';
-import { makeResourcePath } from '../../security/validation';
+import { makeResourcePath, encodePathSegments } from '../../security/validation';
 import { escapeXml } from '../../utils/xml';
 
 export async function handleProppatch(request: Request, aws: AwsClient, env: Env, bucket: string): Promise<Response> {
@@ -94,7 +94,8 @@ export async function handleProppatch(request: Request, aws: AwsClient, env: Env
         }
 
         let responseXML = '<?xml version="1.0" encoding="utf-8"?>\n<D:multistatus xmlns:D="DAV:">\n';
-        const href = new URL(request.url).pathname;
+        // resourcePath is decoded; re-encode per segment and escape for XML
+        const href = escapeXml(encodePathSegments('/' + resourcePath));
 
         for (const propName in setProperties) {
             responseXML += `

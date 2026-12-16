@@ -1,5 +1,6 @@
 import { S3Object, DavProperties } from '../config/types';
 import { escapeXml } from '../utils/xml';
+import { encodePathSegments } from '../security/validation';
 
 export function fromS3Object(object: S3Object | null | undefined): DavProperties {
     if (object === null || object === undefined) {
@@ -29,17 +30,25 @@ export function fromS3Object(object: S3Object | null | undefined): DavProperties
     };
 }
 
+/**
+ * Build one <D:response> element.
+ *
+ * `hrefPath` must be the DECODED path (e.g. `/docs/中文.txt`); the href is encoded
+ * here, so callers must never pass an already encoded pathname.
+ */
 export function generatePropfindResponse(object: S3Object | null, hrefPath: string): string {
     let props = fromS3Object(object);
-    let href = hrefPath;
+    let decodedHref = hrefPath;
     
-    if ((object === null || props.resourcetype === '<collection />') && !href.endsWith('/')) {
-        href += '/';
+    if ((object === null || props.resourcetype === '<collection />') && !decodedHref.endsWith('/')) {
+        decodedHref += '/';
     }
     
-    if (object !== null && props.resourcetype !== '<collection />' && href.endsWith('/')) {
-        href = href.slice(0, -1);
+    if (object !== null && props.resourcetype !== '<collection />' && decodedHref.endsWith('/')) {
+        decodedHref = decodedHref.slice(0, -1);
     }
+
+    const href = escapeXml(encodePathSegments(decodedHref));
 
     return `
     <D:response>
